@@ -1,357 +1,285 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
-import { API_BASE } from "@/lib/cric-data"
-import { cn } from "@/lib/utils"
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { fetchVenues } from "@/lib/api"
+import { type Venue } from "@/lib/cric-data"
+import { PageHeader } from "./page-header"
 import { CountUp } from "./count-up"
-import { StadiumIcon, PitchLines, CricketBall, CricketBat } from "./cricket-icons"
-import {
-  Droplets,
-  Sun,
-  Wind,
-  MapPin,
-  Search,
-  Sparkles,
-  Award,
-  TrendingUp,
-  Layers,
-  Compass,
-  Zap,
-  Info,
-} from "lucide-react"
+import { cn } from "@/lib/utils"
+import { RotateCcw, Search } from "lucide-react"
 
-type VenueData = {
-  name: string
-  city?: string
-  pitch_dna?: string
-  avg_1st_innings?: number
-  bat_first_win_pct?: number
-  matches_played?: number
-}
-
-function extractCity(venueName: string): string {
-  if (venueName.includes(",")) {
-    return venueName.split(",").pop()?.trim() || "India"
-  }
-  if (venueName.toLowerCase().includes("wankhede")) return "Mumbai"
-  if (venueName.toLowerCase().includes("chepauk") || venueName.toLowerCase().includes("chidambaram")) return "Chennai"
-  if (venueName.toLowerCase().includes("chinnaswamy")) return "Bengaluru"
-  if (venueName.toLowerCase().includes("eden gardens")) return "Kolkata"
-  if (venueName.toLowerCase().includes("narendra modi")) return "Ahmedabad"
-  if (venueName.toLowerCase().includes("arun jaitley") || venueName.toLowerCase().includes("feroz")) return "Delhi"
-  if (venueName.toLowerCase().includes("rajiv gandhi")) return "Hyderabad"
-  if (venueName.toLowerCase().includes("sawai mansingh")) return "Jaipur"
-  if (venueName.toLowerCase().includes("ekana")) return "Lucknow"
-  if (venueName.toLowerCase().includes("dharamsala")) return "Dharamsala"
-  if (venueName.toLowerCase().includes("mohali") || venueName.toLowerCase().includes("bindra")) return "Mohali"
-  return "India"
+function pitchLabel(venue: Venue): string {
+  if (venue.pitchDna === "batting_friendly") return "Batting friendly"
+  if (venue.pitchDna === "bowling_friendly") return "Bowling friendly"
+  if (venue.pitchDna === "balanced") return "Balanced"
+  return venue.pitch || "Balanced"
 }
 
 export function VenueIntel() {
-  const [venues, setVenues] = useState<string[]>([])
-  const [selected, setSelected] = useState<string>("")
-  const [venueInfo, setVenueInfo] = useState<VenueData | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [infoLoading, setInfoLoading] = useState(false)
+  const [venues, setVenues] = useState<Venue[]>([])
+  const [selectedId, setSelectedId] = useState<string>("")
   const [search, setSearch] = useState("")
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
-  // Fetch all venues from backend
-  useEffect(() => {
-    const fetchVenues = async () => {
-      try {
-        const res = await fetch(`${API_BASE}/venues`)
-        const data = await res.json()
-        const venueList = Array.isArray(data) ? data.map((v: any) => (typeof v === "string" ? v : v.name)) : []
-        setVenues(venueList)
-        if (venueList.length > 0) {
-          setSelected(venueList[0])
-        }
-      } catch (err) {
-        console.error("Failed to fetch venues", err)
-      } finally {
-        setLoading(false)
+  const loadVenues = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const data = await fetchVenues()
+      setVenues(data)
+      if (data.length > 0) {
+        setSelectedId((prev) => prev || data[0].id)
       }
+    } catch {
+      setError("Unable to load venue statistics. Start the API server and try again.")
+    } finally {
+      setLoading(false)
     }
-    fetchVenues()
   }, [])
 
-  // Fetch venue telemetry
   useEffect(() => {
-    if (!selected) return
-    const fetchVenueStats = async () => {
-      setInfoLoading(true)
-      try {
-        const res = await fetch(`${API_BASE}/predict`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            team1: "Mumbai Indians",
-            team2: "Chennai Super Kings",
-            venue: selected,
-            tossWinner: "Mumbai Indians",
-            tossDecision: "bat",
-          }),
-        })
-        if (res.ok) {
-          const data = await res.json()
-          setVenueInfo({
-            name: selected,
-            city: extractCity(selected),
-            pitch_dna: data.venueInfo?.pitch_dna || "balanced",
-            avg_1st_innings: data.venueInfo?.avg_1st_innings || 172,
-            bat_first_win_pct: data.venueInfo?.bat_first_win_pct || 0.48,
-            matches_played: data.venueInfo?.matches_played || 45,
-          })
-        } else {
-          setVenueInfo({
-            name: selected,
-            city: extractCity(selected),
-            pitch_dna: "balanced",
-            avg_1st_innings: 168,
-            bat_first_win_pct: 0.5,
-            matches_played: 38,
-          })
-        }
-      } catch (err) {
-        console.error(err)
-        setVenueInfo({
-          name: selected,
-          city: extractCity(selected),
-          pitch_dna: "balanced",
-          avg_1st_innings: 168,
-          bat_first_win_pct: 0.5,
-          matches_played: 38,
-        })
-      } finally {
-        setInfoLoading(false)
-      }
-    }
-    fetchVenueStats()
-  }, [selected])
+    loadVenues()
+  }, [loadVenues])
 
   const filtered = useMemo(() => {
-    if (!search) return venues
-    return venues.filter((v) => v.toLowerCase().includes(search.toLowerCase()))
+    const q = search.trim().toLowerCase()
+    if (!q) return venues
+    return venues.filter(
+      (v) =>
+        v.name.toLowerCase().includes(q) ||
+        v.city.toLowerCase().includes(q) ||
+        pitchLabel(v).toLowerCase().includes(q),
+    )
   }, [venues, search])
+
+  const selected = useMemo(
+    () => venues.find((v) => v.id === selectedId) ?? venues[0] ?? null,
+    [venues, selectedId],
+  )
 
   if (loading) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 animate-spin rounded-full border-3 border-primary border-t-transparent" />
-          <span className="font-mono text-xs text-muted-foreground">Loading Stadium Intelligence & Pitch Telemetry…</span>
+      <div className="flex min-h-[16rem] items-center justify-center" role="status">
+        <div className="flex items-center gap-3 text-[0.875rem] text-muted-foreground">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          <span>Loading venue data…</span>
         </div>
       </div>
     )
   }
 
-  const pitchDna = venueInfo?.pitch_dna || "balanced"
-  const isBatting = pitchDna === "batting_friendly"
-  const isBowling = pitchDna === "bowling_friendly"
-  const dnaTitle = isBatting ? "Batting Paradise" : isBowling ? "Bowling Minefield" : "Balanced Surface"
-  const dnaTone = isBatting ? "#00e599" : isBowling ? "#ef4444" : "#ffb800"
+  if (error || !selected) {
+    return (
+      <section className="space-y-10">
+        <PageHeader
+          title="Venues"
+          description="Historical first-innings scores, bat-first versus chasing win rates, and pitch classifications from the IPL dataset."
+        />
+        <div
+          role="alert"
+          className="surface-panel flex flex-col items-start gap-4 rounded-2xl p-6 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p className="type-card-body text-foreground">
+            {error || "No venue records were returned by the API."}
+          </p>
+          <button
+            type="button"
+            onClick={loadVenues}
+            className="pressable inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border-strong bg-muted px-3.5 py-2 text-[0.8125rem] font-medium text-foreground hover:bg-accent"
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            Retry
+          </button>
+        </div>
+      </section>
+    )
+  }
 
-  const batFirstPct = Math.round((venueInfo?.bat_first_win_pct || 0.5) * 100)
-  const chasePct = 100 - batFirstPct
-  const avgScore = Math.round(venueInfo?.avg_1st_innings || 168)
+  const chaseWin =
+    typeof selected.chaseWin === "number"
+      ? selected.chaseWin
+      : Math.max(0, 100 - selected.batFirstWin)
+
+  const biasSummary =
+    chaseWin >= 55
+      ? `Chasing teams hold a clear historical edge here (${chaseWin}% vs ${selected.batFirstWin}% defending).`
+      : selected.batFirstWin >= 55
+        ? `Defending teams hold a clear historical edge here (${selected.batFirstWin}% vs ${chaseWin}% chasing).`
+        : `Results are roughly balanced between setting (${selected.batFirstWin}%) and chasing (${chaseWin}%).`
+
+  const scoreSummary =
+    selected.pitchDna === "batting_friendly"
+      ? `Average first-innings total is ${selected.avgScore}, indicating a high-scoring surface.`
+      : selected.pitchDna === "bowling_friendly"
+        ? `Average first-innings total is ${selected.avgScore}, indicating conditions that assist bowlers.`
+        : `Average first-innings total is ${selected.avgScore}, close to a balanced T20 par score.`
 
   return (
-    <section className="space-y-6">
-      <PageHeading
-        eyebrow="Venue Intelligence"
-        title="Stadium Ground Telemetry & Pitch DNA"
-        subtitle="Explore stadium characteristics, average first-innings targets, dew risk factor, and defending vs chasing conversion rates."
+    <section className="space-y-10">
+      <PageHeader
+        title="Venues"
+        description="Historical first-innings scores, bat-first versus chasing win rates, and pitch classifications from the IPL dataset."
       />
 
-      {/* Stadium Search & Pill Carousel */}
-      <div className="glass-card rounded-2xl p-4 space-y-3">
-        <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
-          <div className="relative flex-1 w-full">
-            <Search className="absolute left-3.5 top-3 h-4 w-4 text-muted-foreground" />
+      <div className="grid gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
+        {/* Venue selector list */}
+        <div className="surface-panel flex min-w-0 flex-col gap-3 rounded-2xl p-4">
+          <div className="relative">
+            <label htmlFor="venue-intel-search" className="sr-only">
+              Search stadiums
+            </label>
+            <Search
+              className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
             <input
-              type="text"
-              placeholder="Search IPL stadium by name or city…"
+              id="venue-intel-search"
+              name="venueSearch"
+              type="search"
+              placeholder="Search stadium or city"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-xl border border-border bg-background/60 py-2.5 pl-10 pr-4 text-xs sm:text-sm placeholder:text-muted-foreground/70 focus:border-primary/50 focus:outline-none"
+              className="w-full rounded-lg border border-input bg-background py-2 pe-3 ps-9 text-base text-foreground placeholder:text-muted-foreground/80 transition-colors hover:border-border-strong focus:border-primary sm:text-[0.875rem]"
             />
           </div>
-          <span className="text-xs font-mono text-muted-foreground whitespace-nowrap">
-            {venues.length} Stadiums Tracked
-          </span>
+
+          <div className="text-[0.75rem] text-muted-foreground">
+            {filtered.length} of {venues.length} venues
+          </div>
+
+          <div
+            className="contain-scroll max-h-[26rem] space-y-1 overflow-y-auto pe-1"
+            role="listbox"
+            aria-label="IPL venues"
+          >
+            {filtered.map((v) => {
+              const isSelected = v.id === selected.id
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onClick={() => setSelectedId(v.id)}
+                  className={cn(
+                    "pressable flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-start",
+                    isSelected
+                      ? "border-primary/60 bg-primary/12 text-foreground"
+                      : "border-transparent text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-[0.875rem] font-medium text-foreground">
+                      {v.name.split(",")[0]}
+                    </div>
+                    <div className="truncate text-[0.75rem] text-muted-foreground">
+                      {v.city} · {pitchLabel(v)}
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-[0.8125rem] tabular-nums text-foreground">
+                    {v.avgScore}
+                  </span>
+                </button>
+              )
+            })}
+            {filtered.length === 0 && (
+              <p className="py-6 text-center text-[0.8125rem] text-muted-foreground">
+                No venues match “{search}”.
+              </p>
+            )}
+          </div>
         </div>
 
-        {/* Stadium Pills */}
-        <div className="flex max-h-32 flex-wrap gap-2 overflow-y-auto pr-1">
-          {filtered.map((v) => {
-            const isSelected = selected === v
-            const city = extractCity(v)
-            return (
-              <button
-                key={v}
-                onClick={() => setSelected(v)}
-                className={cn(
-                  "flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs transition-all cursor-pointer",
-                  isSelected
-                    ? "border-primary/60 bg-primary/15 text-foreground ring-1 ring-primary/40 font-bold"
-                    : "border-border/60 bg-background/40 text-muted-foreground hover:bg-background/80 hover:text-foreground",
-                )}
-              >
-                <StadiumIcon className={cn("h-3.5 w-3.5", isSelected ? "text-primary" : "text-muted-foreground")} />
-                <span className="truncate max-w-[140px]">{v.split(",")[0]}</span>
-                <span className="rounded-md bg-background/60 px-1.5 py-0.5 text-[9.5px] text-muted-foreground">
-                  {city}
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      </div>
+        {/* Venue detail panel */}
+        <div className="space-y-4">
+          <div className="surface-panel rounded-2xl p-6">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <div className="type-label">{selected.city}</div>
+                <h2 className="type-section-title mt-1 text-foreground">
+                  {selected.name}
+                </h2>
+              </div>
+              <span className="shrink-0 self-start rounded-md border border-border bg-muted px-2.5 py-1 text-[0.75rem] font-medium text-foreground">
+                {pitchLabel(selected)}
+              </span>
+            </div>
 
-      {/* Main Stadium Blueprint Bento Grid */}
-      <div className={cn("space-y-6 transition-opacity duration-200", infoLoading && "opacity-60")}>
-        {/* Stadium Hero Blueprint Card */}
-        <div className="glass-card rounded-2xl p-6 relative overflow-hidden space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <div className="grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-primary/20 to-secondary/20 ring-1 ring-primary/30 shadow-md">
-                <StadiumIcon className="h-7 w-7 text-primary drop-shadow" />
+            <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-border pt-6 sm:grid-cols-4">
+              <div>
+                <dt className="text-[0.75rem] text-muted-foreground">Avg 1st innings</dt>
+                <dd className="mt-1 font-display text-[1.5rem] font-medium leading-none tabular-nums text-foreground">
+                  <CountUp value={selected.avgScore} />
+                </dd>
               </div>
               <div>
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <MapPin className="h-3.5 w-3.5 text-primary" />
-                  <span>{venueInfo?.city || "India"}</span>
-                </div>
-                <h3 className="font-display text-2xl font-extrabold text-foreground mt-0.5">
-                  {selected || "Wankhede Stadium"}
-                </h3>
+                <dt className="text-[0.75rem] text-muted-foreground">Bat first win</dt>
+                <dd className="mt-1 font-display text-[1.5rem] font-medium leading-none tabular-nums text-primary-text">
+                  <CountUp value={selected.batFirstWin} suffix="%" />
+                </dd>
               </div>
-            </div>
-
-            {/* Pitch DNA Badge */}
-            <span
-              className="rounded-full px-4 py-1.5 font-display text-xs font-bold uppercase tracking-wider self-start sm:self-auto shadow-sm"
-              style={{ background: `${dnaTone}18`, color: dnaTone, border: `1px solid ${dnaTone}40` }}
-            >
-              {dnaTitle}
-            </span>
-          </div>
-
-          {/* KPI Row */}
-          <div className="grid gap-3.5 grid-cols-2 sm:grid-cols-4 border-t border-border/80 pt-5">
-            <div className="rounded-xl border border-border/60 bg-background/40 p-4 text-center">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">1st Innings Par</div>
-              <div className="font-display text-2xl font-extrabold text-primary mt-1 tabular-nums">
-                <CountUp value={avgScore} /> <span className="text-xs text-muted-foreground">Runs</span>
+              <div>
+                <dt className="text-[0.75rem] text-muted-foreground">Chase win</dt>
+                <dd className="mt-1 font-display text-[1.5rem] font-medium leading-none tabular-nums text-secondary-text">
+                  <CountUp value={chaseWin} suffix="%" />
+                </dd>
               </div>
-              <div className="text-[10px] text-muted-foreground mt-0.5">Historical Average</div>
-            </div>
-
-            <div className="rounded-xl border border-border/60 bg-background/40 p-4 text-center">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Defending Win %</div>
-              <div className="font-display text-2xl font-extrabold text-foreground mt-1 tabular-nums">
-                <CountUp value={batFirstPct} suffix="%" />
+              <div>
+                <dt className="text-[0.75rem] text-muted-foreground">Matches logged</dt>
+                <dd className="mt-1 font-display text-[1.5rem] font-medium leading-none tabular-nums text-foreground">
+                  {selected.matchesPlayed != null ? (
+                    <CountUp value={selected.matchesPlayed} />
+                  ) : (
+                    "—"
+                  )}
+                </dd>
               </div>
-              <div className="text-[10px] text-muted-foreground mt-0.5">Bat First Win Rate</div>
-            </div>
+            </dl>
 
-            <div className="rounded-xl border border-border/60 bg-background/40 p-4 text-center">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Chasing Win %</div>
-              <div className="font-display text-2xl font-extrabold text-secondary mt-1 tabular-nums">
-                <CountUp value={chasePct} suffix="%" />
+            {/* Split bar */}
+            <div className="mt-7 space-y-2">
+              <div className="flex justify-between text-[0.8125rem] tabular-nums">
+                <span className="text-primary-text">
+                  Bat first {selected.batFirstWin}%
+                </span>
+                <span className="text-secondary-text">
+                  Chase {chaseWin}%
+                </span>
               </div>
-              <div className="text-[10px] text-muted-foreground mt-0.5">Bowl First Win Rate</div>
-            </div>
-
-            <div className="rounded-xl border border-border/60 bg-background/40 p-4 text-center">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Match Sample</div>
-              <div className="font-display text-2xl font-extrabold text-chart-3 mt-1 tabular-nums">
-                <CountUp value={venueInfo?.matches_played || 45} /> <span className="text-xs text-muted-foreground">Matches</span>
-              </div>
-              <div className="text-[10px] text-muted-foreground mt-0.5">IPL Fixtures Logged</div>
-            </div>
-          </div>
-
-          {/* Bat First vs Chasing Split Bar */}
-          <div className="space-y-1.5 pt-2">
-            <div className="flex justify-between text-xs font-semibold">
-              <span className="text-primary font-mono">Bat 1st Advantage: {batFirstPct}%</span>
-              <span className="text-secondary font-mono">Chase Advantage: {chasePct}%</span>
-            </div>
-            <div className="relative h-3 w-full overflow-hidden rounded-full bg-background/90 ring-1 ring-border">
               <div
-                className="animate-fill-bar absolute inset-y-0 left-0 rounded-l-full"
-                style={{
-                  width: `${batFirstPct}%`,
-                  background: "linear-gradient(90deg, #00e599, #10b981)",
-                }}
-              />
-              <div
-                className="animate-fill-bar absolute inset-y-0 right-0 rounded-r-full"
-                style={{
-                  width: `${chasePct}%`,
-                  background: "linear-gradient(270deg, #ffb800, #f59e0b)",
-                }}
-              />
+                className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted"
+                role="img"
+                aria-label={`Bat first win ${selected.batFirstWin} percent, chasing win ${chaseWin} percent`}
+              >
+                <div
+                  className="animate-bar-x h-full origin-left bg-primary"
+                  style={{ width: `${selected.batFirstWin}%` }}
+                />
+                <div className="w-0.5 shrink-0 bg-background" aria-hidden="true" />
+                <div
+                  className="animate-bar-x h-full origin-right flex-1 bg-secondary"
+                />
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Tactical Ground Strategy Cards */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div className="glass-card rounded-2xl p-5 space-y-2.5">
-            <div className="flex items-center gap-2.5">
-              <div className="grid h-9 w-9 place-items-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/20">
-                <Compass className="h-4 w-4" />
-              </div>
-              <span className="font-display text-sm font-bold text-foreground">Toss Strategy Recommendation</span>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="surface-panel rounded-2xl p-5">
+              <h3 className="type-card-title text-foreground">Toss record</h3>
+              <p className="type-card-body mt-2 text-muted-foreground">
+                {biasSummary}
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              {chasePct >= 55
-                ? "Heavily recommend bowling first. Night humidity and dew factor significantly hamper grip in the 2nd innings."
-                : batFirstPct >= 55
-                  ? "Recommend batting first. Surface deteriorates and offers variable bounce for spinners in the second half."
-                  : "Balanced conditions. Captains should pick based on team roster strengths rather than toss bias."}
-            </p>
-          </div>
-
-          <div className="glass-card rounded-2xl p-5 space-y-2.5">
-            <div className="flex items-center gap-2.5">
-              <div className="grid h-9 w-9 place-items-center rounded-xl bg-secondary/10 text-secondary ring-1 ring-secondary/20">
-                <Droplets className="h-4 w-4" />
-              </div>
-              <span className="font-display text-sm font-bold text-foreground">Dew & Environmental Factor</span>
+            <div className="surface-panel rounded-2xl p-5">
+              <h3 className="type-card-title text-foreground">Scoring profile</h3>
+              <p className="type-card-body mt-2 text-muted-foreground">
+                {scoreSummary}
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              {chasePct >= 55
-                ? "High dew susceptibility after 8:30 PM IST. Spinners average +14.2 runs/over when defending wet ball."
-                : "Low to moderate dew impact. Pitch retains consistent true bounce throughout 40 overs."}
-            </p>
-          </div>
-
-          <div className="glass-card rounded-2xl p-5 space-y-2.5 sm:col-span-2 lg:col-span-1">
-            <div className="flex items-center gap-2.5">
-              <div className="grid h-9 w-9 place-items-center rounded-xl bg-chart-3/10 text-chart-3 ring-1 ring-chart-3/20">
-                <Zap className="h-4 w-4" />
-              </div>
-              <span className="font-display text-sm font-bold text-foreground">Pacing & Phase Benchmark</span>
-            </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Powerplay benchmark: 48–56 runs (1–2 wickets). Death overs (16–20) typically yield 10.8 RPO with fast outfield.
-            </p>
           </div>
         </div>
       </div>
     </section>
-  )
-}
-
-function PageHeading({ eyebrow, title, subtitle }: { eyebrow: string; title: string; subtitle: string }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="font-display text-[11px] font-bold uppercase tracking-[0.25em] text-primary">{eyebrow}</span>
-      <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">{title}</h1>
-      <p className="max-w-2xl text-xs sm:text-sm text-muted-foreground leading-relaxed">{subtitle}</p>
-    </div>
   )
 }

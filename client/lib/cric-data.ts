@@ -13,51 +13,174 @@ export type Venue = {
   id: string
   name: string
   city: string
+  matchesPlayed?: number
   avgScore: number
   batFirstWin: number
+  chaseWin?: number
   pitch: string
-  shortName?: string
-  dewFactor?: string
+  pitchDna?: string
 }
 
-export type PlayerRole = "Batter" | "Bowler" | "All-rounder" | "Wicket-keeper"
+export type ShapFactor = {
+  factor: string
+  impact: number
+  plainText: string
+  impactPct?: number | null
+  favorsTeam?: string | null
+}
 
-export type Player = {
-  id: string
-  name: string
-  role: string
-  team: string
-  country: string
-  countryCode: string
-  score: number
-  archetype: string
-  matches: number
-  runs?: number
-  sr?: number
-  wickets?: number
-  economy?: number
-  avg?: number
-  fairValue: number
-  phase: {
-    powerplay: number
-    middle: number
-    death: number
+export type PredictionResponse = {
+  team1: string
+  team2: string
+  venue: string
+  predictedWinner: string
+  team1WinProb: number
+  team2WinProb: number
+  confidence: number
+  shapFactors: ShapFactor[]
+  venueInfo: {
+    avg_1st_innings: number
+    bat_first_win_pct: number
+    pitch_dna: string
+    matches_played?: number
   }
-  trend: { season: string; value: number }[]
+  insights?: string[]
 }
 
-// Fallback data for initial render or SSR
-export const TEAMS: Team[] = [
-  { id: 'mi', name: 'Mumbai Indians', short: 'MI', city: 'Mumbai', primary: '#004BA0', secondary: '#D1AB3E' },
-  { id: 'csk', name: 'Chennai Super Kings', short: 'CSK', city: 'Chennai', primary: '#F9CD05', secondary: '#FF6B00' },
-  { id: 'rcb', name: 'Royal Challengers Bengaluru', short: 'RCB', city: 'Bengaluru', primary: '#EC1C24', secondary: '#B8860B' },
-  { id: 'kkr', name: 'Kolkata Knight Riders', short: 'KKR', city: 'Kolkata', primary: '#3A225D', secondary: '#B8860B' },
-  { id: 'srh', name: 'Sunrisers Hyderabad', short: 'SRH', city: 'Hyderabad', primary: '#F7A721', secondary: '#E03A3E' },
-]
+export type PlayerListResponse = {
+  batters: string[]
+  bowlers: string[]
+  players: string[]
+}
 
-export const VENUES: Venue[] = [
-  { id: 'wankhede', name: 'Wankhede Stadium', city: 'Mumbai', avgScore: 172, batFirstWin: 48, pitch: 'Balanced', shortName: 'Wankhede Stadium', dewFactor: 'High' },
-  { id: 'chepauk', name: 'MA Chidambaram Stadium', city: 'Chennai', avgScore: 158, batFirstWin: 62, pitch: 'Spin-friendly', shortName: 'MA Chidambaram Stadium', dewFactor: 'Low' },
-]
+export type BowlingProfile = {
+  totalWickets: number
+  economy: number
+  bowlingSR: number
+  dotPct: number
+  deathSpecialist: number
+  bowlerType: string
+}
 
-export const PLAYERS: Player[] = [] // Empty by default, fetched from backend
+export type BattingPhases = {
+  powerplay: { sr: number; runs: number }
+  middle: { sr: number; runs: number }
+  death: { sr: number; runs: number }
+}
+
+export type BowlingPhases = {
+  powerplay: { economy: number; wickets: number }
+  middle: { economy: number; wickets: number }
+  death: { economy: number; wickets: number }
+}
+
+export type ScoutResponse = {
+  player: string
+  resolvedName?: string
+  role: "batter" | "bowler" | "allrounder"
+  scoutingScore: number
+  archetype: string
+  seasonTrend: string
+  profile: {
+    totalRuns?: number
+    totalInnings?: number
+    overallSR?: number
+    overallAvg?: number
+    boundaryPct?: number
+    dotPct?: number
+    intentScore?: number
+    consistency?: number
+    srVsSpin?: number
+    srVsPace?: number
+    totalWickets?: number
+    economy?: number
+    bowlingSR?: number
+    deathSpecialist?: number
+    bowlerType?: string
+    bowling?: BowlingProfile
+  }
+  phases?: BattingPhases | BowlingPhases
+}
+
+export type AuctionFiltersResponse = {
+  roles: string[]
+  archetypes: {
+    batter: string[]
+    bowler: string[]
+  }
+  tiers: string[]
+  priceRanges: { label: string; min: number; max: number }[]
+}
+
+export type AuctionRecommendResponse = {
+  player: string
+  role?: string
+  archetype?: string
+  scoutingScore?: number
+  tier?: string
+  error?: string
+  bidRange: {
+    minLakh: number
+    maxLakh: number
+    recommendedLakh: number
+  } | null
+  factors?: {
+    archetypeMultiplier: number
+    trendMultiplier: number
+    seasonTrend: string
+    impactScore: number
+  }
+}
+
+export type MatchupSummary = {
+  batter: string
+  bowler: string
+  balls: number
+  runs: number
+  dismissals: number
+  dots: number
+  fours: number
+  sixes: number
+  strike_rate: number
+  economy: number
+  dismissal_pct: number
+  dot_pct: number
+  boundary_pct: number
+}
+
+export type MatchupDelivery = {
+  matchId: number
+  season: string
+  over: number
+  ball: number
+  runs: number
+  isWicket: boolean
+  wicketKind: string | null
+  isBoundary: boolean
+  isDot: boolean
+}
+
+export type MatchupResponse = {
+  error?: string
+  batter?: string
+  bowler?: string
+  summary?: MatchupSummary
+  history?: MatchupDelivery[]
+  verdict?: string
+  verdictCode?: "neutral" | "batter" | "bowler"
+}
+
+export function formatLakhs(lakhs: number): string {
+  if (!Number.isFinite(lakhs)) return "—"
+  if (lakhs >= 100) {
+    return `₹${(lakhs / 100).toFixed(2)} Cr`
+  }
+  return `₹${Math.round(lakhs)} L`
+}
+
+export function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return "—"
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+}

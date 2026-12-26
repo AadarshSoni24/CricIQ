@@ -105,7 +105,7 @@ async def scout_player(req: ScoutRequest):
                 middle=dict(sr=float(p.mid_sr),runs=int(p.mid_runs)),
                 death=dict(sr=float(p.death_sr),runs=int(p.death_runs))))
     if role in ("bowler","allrounder") and in_bowl:
-        p = auc_bowl[auc_bowl["bowler"]==player].iloc[0]
+        p = auc_bowl[auc_bowl["bowler"]==csv_player_name].iloc[0]
         bp = dict(totalWickets=int(p.total_wickets), economy=float(p.economy), bowlingSR=float(p.bowling_sr),
             dotPct=float(p.dot_pct), deathSpecialist=float(p.death_specialist_score), bowlerType=p.bowler_type)
         if role == "bowler":

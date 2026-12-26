@@ -96,9 +96,12 @@ app.get('/api/venues', (req, res) => {
         id: name.toLowerCase().replace(/[^a-z0-9]/g, '_'),
         name: name,
         city: city,
-        avgScore: parseInt(parseFloat(parts[2])),
-        batFirstWin: parseInt(parseFloat(parts[3]) * 100),
-        pitch: parts[5].replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())
+        matchesPlayed: parseInt(parts[1], 10) || 0,
+        avgScore: Math.round(parseFloat(parts[2])) || 0,
+        batFirstWin: Math.round(parseFloat(parts[3]) * 100) || 0,
+        chaseWin: Math.round(parseFloat(parts[4]) * 100) || 0,
+        pitch: parts[5].replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
+        pitchDna: parts[5]
       };
     }).filter(Boolean);
     

@@ -8,34 +8,40 @@ type Props = {
 }
 
 const sizes = {
-  sm: "h-9 w-9 text-[10px]",
-  md: "h-14 w-14 text-sm",
-  lg: "h-20 w-20 text-lg",
+  sm: "h-8 w-8 rounded-lg text-[10px]",
+  md: "h-11 w-11 rounded-xl text-xs",
+  lg: "h-14 w-14 rounded-2xl text-sm",
+}
+
+function getInkColor(hex: string): string {
+  const clean = hex.replace("#", "")
+  if (clean.length !== 6) return "#ffffff"
+  const r = parseInt(clean.slice(0, 2), 16) / 255
+  const g = parseInt(clean.slice(2, 4), 16) / 255
+  const b = parseInt(clean.slice(4, 6), 16) / 255
+  const toLinear = (c: number) =>
+    c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
+  const luminance = 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b)
+  return luminance > 0.36 ? "#111827" : "#ffffff"
 }
 
 export function TeamLogo({ team, size = "md", className }: Props) {
+  const ink = getInkColor(team.primary)
+
   return (
     <div
       className={cn(
-        "relative grid place-items-center rounded-2xl font-display font-bold tracking-wide shrink-0",
-        "ring-1 ring-white/10 shadow-[0_8px_24px_-8px_rgba(0,0,0,0.6)]",
+        "relative grid shrink-0 place-items-center font-display font-medium tracking-[0.02em] ring-1 ring-white/15",
         sizes[size],
         className,
       )}
       style={{
-        background: `radial-gradient(120% 120% at 0% 0%, ${team.primary}cc 0%, ${team.secondary}aa 60%, ${team.primary} 100%)`,
-        color: "#fff",
+        backgroundColor: team.primary,
+        color: ink,
       }}
-      aria-label={team.name}
+      aria-hidden="true"
     >
-      <span className="drop-shadow-[0_1px_0_rgba(0,0,0,0.5)]">{team.short}</span>
-      <span
-        className="absolute inset-0 rounded-2xl pointer-events-none"
-        style={{
-          background:
-            "linear-gradient(180deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0) 40%)",
-        }}
-      />
+      <span>{team.short}</span>
     </div>
   )
 }

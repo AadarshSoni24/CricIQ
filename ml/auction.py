@@ -27,9 +27,21 @@ class AuctionRequest(BaseModel):
     role: Optional[str] = None
     basePriceLakh: Optional[float] = 200
 
+from scout import PLAYER_REGISTRY
+
+def resolve_player_name(name: str):
+    if (not auc_bat.empty and name in auc_bat["batter"].values) or (not auc_bowl.empty and name in auc_bowl["bowler"].values):
+        return name
+    for info in PLAYER_REGISTRY.values():
+        if name == info["primary_name"] or name in info["names"]:
+            for candidate in info["names"]:
+                if (not auc_bat.empty and candidate in auc_bat["batter"].values) or (not auc_bowl.empty and candidate in auc_bowl["bowler"].values):
+                    return candidate
+    return name
+
 @router.post("/auction/price")
 async def predict_price(req: AuctionRequest):
-    player = req.player
+    player = resolve_player_name(req.player)
     in_bat = player in auc_bat["batter"].values if not auc_bat.empty else False
     in_bowl = player in auc_bowl["bowler"].values if not auc_bowl.empty else False
 

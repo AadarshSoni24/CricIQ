@@ -1,29 +1,30 @@
+import type { Metadata, Viewport } from "next"
 import { Inter, Outfit } from "next/font/google"
 import { Analytics } from "@vercel/analytics/next"
 import "./globals.css"
 
 const inter = Inter({
   subsets: ["latin"],
+  weight: ["400", "500"],
   variable: "--font-inter",
   display: "swap",
 })
 
 const outfit = Outfit({
   subsets: ["latin"],
-  weight: ["500", "600", "700"],
+  weight: ["400", "500"],
   variable: "--font-outfit",
   display: "swap",
 })
 
 export const metadata: Metadata = {
-  title: "CricIQ — IPL Intelligence Platform",
+  title: "CricIQ — IPL Analytics Platform",
   description:
-    "Premium IPL analytics: match prediction, player scouting, auction intelligence, matchup explorer and venue intel.",
-  generator: "v0.app",
+    "Match prediction with SHAP explainability, player scouting, auction price estimates, batter-bowler matchups, and venue statistics.",
 }
 
 export const viewport: Viewport = {
-  themeColor: "#0a0e1a",
+  themeColor: "#080b10",
   width: "device-width",
   initialScale: 1,
 }
@@ -35,7 +36,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`dark ${inter.variable} ${outfit.variable}`}>
-      <body className="bg-background font-sans antialiased">
+      <body className="bg-background text-foreground font-sans antialiased">
+        <a href="#main-content" className="skip-link">
+          Skip to main content
+        </a>
         {children}
         {process.env.NODE_ENV === "production" && <Analytics />}
       </body>

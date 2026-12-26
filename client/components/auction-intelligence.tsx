@@ -1,429 +1,461 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
-import { type PlayerRole, API_BASE } from "@/lib/cric-data"
-import { CountUp } from "./count-up"
-import { cn } from "@/lib/utils"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import {
-  AlertTriangle,
-  Brain,
-  Check,
-  CheckCircle2,
-  DollarSign,
-  Filter,
-  Gavel,
-  Plus,
-  Search,
-  Sparkles,
-  Trash2,
-  Users,
-  Wallet,
-  X,
-  Zap,
-} from "lucide-react"
-import { CricketBat, CricketBall, CricketHelmet } from "./cricket-icons"
+  getAuctionFilters,
+  getAuctionRecommendation,
+  getPlayerList,
+} from "@/lib/api"
+import {
+  type AuctionFiltersResponse,
+  type AuctionRecommendResponse,
+  formatLakhs,
+  getInitials,
+} from "@/lib/cric-data"
+import { PageHeader } from "./page-header"
+import { ScoreRing } from "./score-ring"
+import { cn } from "@/lib/utils"
+import { RotateCcw, Search } from "lucide-react"
 
-const ROLES: PlayerRole[] = ["Batter", "Bowler", "All-rounder", "Wicket-keeper"]
-
-const REQUIRED: Record<PlayerRole, number> = {
-  Batter: 5,
-  Bowler: 5,
-  "All-rounder": 3,
-  "Wicket-keeper": 2,
+type PlayerOption = {
+  name: string
+  role: "batter" | "bowler" | "allrounder"
 }
 
-const BUDGET_TOTAL = 100 // ₹ Cr
+const BASE_PRICE_PRESETS = [
+  { label: "₹20 L", value: 20 },
+  { label: "₹50 L", value: 50 },
+  { label: "₹1 Cr", value: 100 },
+  { label: "₹2 Cr", value: 200 },
+]
 
 export function AuctionIntelligence() {
-  const [players, setPlayers] = useState<any[]>([])
-  const [roleFilter, setRoleFilter] = useState<PlayerRole | "All">("All")
-  const [tierFilter, setTierFilter] = useState<string>("All")
-  const [targets, setTargets] = useState<string[]>([])
+  const [players, setPlayers] = useState<PlayerOption[]>([])
+  const [filtersMeta, setFiltersMeta] = useState<AuctionFiltersResponse | null>(null)
+  const [roleFilter, setRoleFilter] = useState<"all" | "batter" | "bowler" | "allrounder">("all")
   const [search, setSearch] = useState("")
-  const [loading, setLoading] = useState(true)
+  const [selectedName, setSelectedName] = useState("")
+  const [basePriceLakh, setBasePriceLakh] = useState<number>(200)
+  const [estimate, setEstimate] = useState<AuctionRecommendResponse | null>(null)
+  const [initLoading, setInitLoading] = useState(true)
+  const [initError, setInitError] = useState<string | null>(null)
+  const [calcLoading, setCalcLoading] = useState(false)
+  const [calcError, setCalcError] = useState<string | null>(null)
 
-  useEffect(() => {
-    const fetchPlayers = async () => {
-      try {
-        const res = await fetch(`${API_BASE}/players/list`)
-        const data = await res.json()
-
-        const batters = (data.batters || []).map((name: string) => ({
+  const loadInit = useCallback(async () => {
+    setInitLoading(true)
+    setInitError(null)
+    try {
+      const [listData, filterData] = await Promise.all([
+        getPlayerList(),
+        getAuctionFilters().catch(() => null),
+      ])
+      const batSet = new Set(listData.batters || [])
+      const bowlSet = new Set(listData.bowlers || [])
+      const names = Array.from(new Set([...batSet, ...bowlSet])).sort()
+      const options: PlayerOption[] = names.map((name) => {
+        const inBat = batSet.has(name)
+        const inBowl = bowlSet.has(name)
+        return {
           name,
-          role: "Batter",
-          team: "IPL",
-          score: 72,
-          fairValue: 8.5,
-          tier: "High Value",
-        }))
-        const bowlers = (data.bowlers || []).map((name: string) => ({
-          name,
-          role: "Bowler",
-          team: "IPL",
-          score: 70,
-          fairValue: 7.8,
-          tier: "High Value",
-        }))
-        const list = [...batters, ...bowlers]
-
-        // Enrich first batch of players
-        const enriched = await Promise.all(
-          list.slice(0, 35).map(async (p: any) => {
-            try {
-              const pRes = await fetch(`${API_BASE}/players/${encodeURIComponent(p.name)}`)
-              if (pRes.ok) {
-                const pData = await pRes.json()
-                const sc = pData.scoutingScore || 70
-                return {
-                  ...p,
-                  score: sc,
-                  archetype: pData.archetype || "Specialist",
-                  fairValue: Number(((sc / 10) * 1.3).toFixed(1)),
-                  tier: sc >= 82 ? "Elite (₹10Cr+)" : sc >= 68 ? "High Value (₹5-10Cr)" : sc >= 52 ? "Mid Tier (₹2-5Cr)" : "Budget (<₹2Cr)",
-                }
-              }
-              return p
-            } catch {
-              return p
-            }
-          })
-        )
-
-        setPlayers([...enriched, ...list.slice(35)])
-        // Set some default targets for realistic demo state
-        if (enriched.length >= 3) {
-          setTargets([enriched[0].name, enriched[1].name])
+          role: inBat && inBowl ? "allrounder" : inBowl ? "bowler" : "batter",
         }
-      } catch (err) {
-        console.error("Failed to fetch players for auction", err)
-      } finally {
-        setLoading(false)
+      })
+      setPlayers(options)
+      setFiltersMeta(filterData)
+      if (options.length > 0) {
+        setSelectedName((prev) => prev || options[0].name)
       }
+    } catch {
+      setInitError(
+        "Unable to load players for auction valuation. Start the API server and try again.",
+      )
+    } finally {
+      setInitLoading(false)
     }
-    fetchPlayers()
   }, [])
 
-  const filtered = useMemo(() => {
-    if (!Array.isArray(players)) return []
-    return players.filter((p) => {
-      if (roleFilter !== "All" && p.role !== roleFilter) return false
-      if (tierFilter !== "All" && !p.tier?.includes(tierFilter)) return false
-      if (search && !p.name.toLowerCase().includes(search.toLowerCase())) return false
-      return true
-    })
-  }, [roleFilter, tierFilter, players, search])
+  useEffect(() => {
+    loadInit()
+  }, [loadInit])
 
-  const targetedPlayers = players.filter((p) => targets.includes(p.name))
-  const spent = targetedPlayers.reduce((s, p) => s + (p.fairValue || 0), 0)
-  const budgetLeft = Math.max(0, BUDGET_TOTAL - spent)
-  const budgetPct = Math.min(100, (spent / BUDGET_TOTAL) * 100)
-
-  const roleCounts = ROLES.reduce<Record<PlayerRole, number>>(
-    (acc, r) => ({ ...acc, [r]: targetedPlayers.filter((p) => p.role === r).length }),
-    { Batter: 0, Bowler: 0, "All-rounder": 0, "Wicket-keeper": 0 },
+  const selectedPlayer = useMemo(
+    () => players.find((p) => p.name === selectedName) ?? null,
+    [players, selectedName],
   )
 
-  const toggleTarget = (name: string) => {
-    setTargets((prev) => (prev.includes(name) ? prev.filter((t) => t !== name) : [...prev, name]))
-  }
+  useEffect(() => {
+    if (!selectedPlayer) return
+    let cancelled = false
 
-  if (loading) {
+    const fetchValuation = async () => {
+      setCalcLoading(true)
+      setCalcError(null)
+      try {
+        const res = await getAuctionRecommendation({
+          player: selectedPlayer.name,
+          role: selectedPlayer.role,
+          basePriceLakh: Math.max(0, basePriceLakh || 0),
+        })
+        if (!cancelled) {
+          if (res.error || !res.bidRange) {
+            setEstimate(null)
+            setCalcError(res.error || "No valuation available for this player.")
+          } else {
+            setEstimate(res)
+          }
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setEstimate(null)
+          setCalcError(
+            err instanceof Error
+              ? err.message
+              : "Unable to calculate auction valuation.",
+          )
+        }
+      } finally {
+        if (!cancelled) setCalcLoading(false)
+      }
+    }
+
+    fetchValuation()
+    return () => {
+      cancelled = true
+    }
+  }, [selectedPlayer, basePriceLakh])
+
+  const filteredPlayers = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return players
+      .filter((p) => {
+        if (roleFilter !== "all" && p.role !== roleFilter) return false
+        if (q && !p.name.toLowerCase().includes(q)) return false
+        return true
+      })
+      .slice(0, 60)
+  }, [players, roleFilter, search])
+
+  if (initLoading) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 animate-spin rounded-full border-3 border-primary border-t-transparent" />
-          <span className="font-mono text-xs text-muted-foreground">Initializing Auction Simulation Cockpit…</span>
+      <div className="flex min-h-[16rem] items-center justify-center" role="status">
+        <div className="flex items-center gap-3 text-[0.875rem] text-muted-foreground">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+          <span>Loading auction valuation pool…</span>
         </div>
       </div>
     )
   }
 
+  if (initError) {
+    return (
+      <section className="space-y-10">
+        <PageHeader
+          title="Auction valuation"
+          description="Estimate recommended bid ranges and pricing multipliers directly from the backend valuation model."
+        />
+        <div
+          role="alert"
+          className="surface-panel flex flex-col items-start gap-4 rounded-2xl p-6 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p className="type-card-body text-foreground">{initError}</p>
+          <button
+            type="button"
+            onClick={loadInit}
+            className="pressable inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border-strong bg-muted px-3.5 py-2 text-[0.8125rem] font-medium text-foreground hover:bg-accent"
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            Retry
+          </button>
+        </div>
+      </section>
+    )
+  }
+
+  const minL = estimate?.bidRange?.minLakh ?? 0
+  const maxL = estimate?.bidRange?.maxLakh ?? 0
+  const recL = estimate?.bidRange?.recommendedLakh ?? 0
+  const span = Math.max(1, maxL - minL)
+  const recPct = Math.min(100, Math.max(0, ((recL - minL) / span) * 100))
+
   return (
-    <section className="space-y-6">
-      <PageHeading
-        eyebrow="Auction Intelligence"
-        title="Tactical Squad Builder & Purse Optimizer"
-        subtitle="Simulate real-time IPL auction bidding wars. Track salary caps, role quotas, and AI-predicted valuation ceilings."
+    <section className="space-y-10">
+      <PageHeader
+        title="Auction valuation"
+        description="Estimate recommended bid ranges and pricing multipliers directly from the backend valuation model."
       />
 
-      {/* Salary Cap Cockpit Header */}
-      <div className="glass-card rounded-2xl p-6 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="grid h-12 w-12 place-items-center rounded-2xl bg-secondary/15 text-secondary ring-1 ring-secondary/30 shadow-sm">
-              <Wallet className="h-6 w-6" />
-            </div>
-            <div>
-              <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground">
-                Total Salary Purse (Cap: ₹100.0 Cr)
-              </div>
-              <div className="flex items-baseline gap-2 mt-0.5">
-                <span
-                  className={cn(
-                    "font-display text-3xl sm:text-4xl font-extrabold tabular-nums tracking-tight",
-                    budgetLeft > 30 ? "text-primary" : budgetLeft > 10 ? "text-secondary" : "text-destructive",
-                  )}
-                >
-                  ₹{budgetLeft.toFixed(1)} <span className="text-lg text-muted-foreground font-semibold">Cr Left</span>
-                </span>
-                <span className="font-mono text-xs text-muted-foreground">
-                  (₹{spent.toFixed(1)} Cr committed)
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Quick Metrics */}
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl border border-border/80 bg-background/50 px-4 py-2 text-center">
-              <div className="text-[9.5px] font-bold uppercase text-muted-foreground">Target Squad</div>
-              <div className="font-display text-lg font-bold text-foreground mt-0.5">
-                {targetedPlayers.length} <span className="text-xs text-muted-foreground">/ 15</span>
-              </div>
-            </div>
-            <div className="rounded-xl border border-border/80 bg-background/50 px-4 py-2 text-center">
-              <div className="text-[9.5px] font-bold uppercase text-muted-foreground">Avg Price / Slot</div>
-              <div className="font-display text-lg font-bold text-secondary mt-0.5">
-                ₹{targetedPlayers.length > 0 ? (spent / targetedPlayers.length).toFixed(1) : "0.0"} Cr
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Progress Bar */}
-        <div className="space-y-1.5">
-          <div className="flex justify-between text-[11px] font-medium text-muted-foreground">
-            <span>Purse Utilized: {budgetPct.toFixed(1)}%</span>
-            <span>Safety Margin: {Math.max(0, 100 - budgetPct).toFixed(1)}%</span>
-          </div>
-          <div className="relative h-3 w-full overflow-hidden rounded-full bg-background/90 ring-1 ring-border shadow-inner">
-            <div
-              className="animate-fill-bar absolute inset-y-0 left-0 rounded-full transition-all"
-              style={{
-                width: `${budgetPct}%`,
-                background:
-                  budgetPct < 65
-                    ? "linear-gradient(90deg, #00e599, #10b981)"
-                    : budgetPct < 85
-                      ? "linear-gradient(90deg, #38bdf8, #ffb800)"
-                      : "linear-gradient(90deg, #ffb800, #ef4444)",
-              }}
+      <div className="grid gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
+        {/* Player selector */}
+        <div className="surface-panel flex min-w-0 flex-col gap-3 rounded-2xl p-4 lg:self-start">
+          <div className="relative">
+            <label htmlFor="auction-player-search" className="sr-only">
+              Search players
+            </label>
+            <Search
+              className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
             />
-          </div>
-        </div>
-      </div>
-
-      {/* Role Quota Checklist */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {ROLES.map((role) => {
-          const count = roleCounts[role] || 0
-          const min = REQUIRED[role]
-          const isComplete = count >= min
-          const RoleIcon = role === "Bowler" ? CricketBall : role === "All-rounder" ? CricketHelmet : CricketBat
-
-          return (
-            <div
-              key={role}
-              className={cn(
-                "glass-card rounded-2xl p-4 transition-all flex items-center justify-between",
-                isComplete ? "border-primary/40 bg-primary/5" : "border-border/80",
-              )}
-            >
-              <div className="flex items-center gap-3">
-                <div
-                  className={cn(
-                    "grid h-10 w-10 place-items-center rounded-xl ring-1",
-                    isComplete ? "bg-primary/15 text-primary ring-primary/30" : "bg-card text-muted-foreground ring-border",
-                  )}
-                >
-                  <RoleIcon className="h-5 w-5" />
-                </div>
-                <div>
-                  <div className="font-display text-xs font-bold text-foreground">{role}s</div>
-                  <div className="text-[11px] text-muted-foreground font-mono">
-                    {count} / {min} Target
-                  </div>
-                </div>
-              </div>
-
-              <span
-                className={cn(
-                  "rounded-full px-2 py-0.5 font-mono text-[10px] font-bold",
-                  isComplete
-                    ? "bg-primary/15 text-primary border border-primary/30"
-                    : "bg-secondary/15 text-secondary border border-secondary/30",
-                )}
-              >
-                {isComplete ? "Target Met" : `Need ${min - count}`}
-              </span>
-            </div>
-          )
-        })}
-      </div>
-
-      {/* Target Squad Roster */}
-      {targetedPlayers.length > 0 && (
-        <div className="glass-card rounded-2xl p-5 space-y-3.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-primary" />
-              <span className="font-display text-sm font-bold text-foreground">Target Squad Drafted</span>
-            </div>
-            <span className="font-mono text-xs text-muted-foreground">
-              {targetedPlayers.length} Players · ₹{spent.toFixed(1)} Cr
-            </span>
-          </div>
-
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {targetedPlayers.map((p) => (
-              <div
-                key={p.name}
-                className="flex items-center justify-between rounded-xl border border-border/80 bg-background/60 p-3 transition hover:border-primary/40"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-primary/30 to-secondary/30 font-display text-[10px] font-bold text-foreground">
-                    {p.name.split(" ").map((s: string) => s[0]).slice(0, 2).join("")}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="font-semibold text-xs text-foreground truncate">{p.name}</div>
-                    <div className="text-[10px] text-muted-foreground flex items-center gap-1.5">
-                      <span>{p.role}</span>
-                      <span>·</span>
-                      <span className="text-primary font-bold">IQ {p.score}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-mono text-xs font-bold text-secondary">₹{p.fairValue?.toFixed(1)} Cr</span>
-                  <button
-                    onClick={() => toggleTarget(p.name)}
-                    className="grid h-6 w-6 place-items-center rounded-md text-muted-foreground hover:bg-destructive/20 hover:text-destructive transition cursor-pointer"
-                    title="Remove from squad"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Auction Market Browser */}
-      <div className="glass-card rounded-2xl p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <span className="font-display text-sm font-bold text-foreground block">Auction Player Pool</span>
-            <span className="text-xs text-muted-foreground">Select players to add to your target franchise roster</span>
-          </div>
-
-          {/* Search Bar */}
-          <div className="relative w-full sm:w-64">
-            <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
             <input
-              type="text"
-              placeholder="Search player pool…"
+              id="auction-player-search"
+              name="auctionSearch"
+              type="search"
+              placeholder="Search player name"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-xl border border-border bg-background/60 py-2 pl-9 pr-3 text-xs placeholder:text-muted-foreground/70 focus:border-primary/50 focus:outline-none"
+              className="w-full rounded-lg border border-input bg-background py-2 pe-3 ps-9 text-base text-foreground placeholder:text-muted-foreground/80 transition-colors hover:border-border-strong focus:border-primary sm:text-[0.875rem]"
             />
           </div>
-        </div>
 
-        {/* Role & Tier Filters */}
-        <div className="flex flex-wrap gap-2 pt-1">
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-            {(["All", ...ROLES] as (PlayerRole | "All")[]).map((r) => (
-              <button
-                key={r}
-                onClick={() => setRoleFilter(r)}
-                className={cn(
-                  "rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer shrink-0",
-                  roleFilter === r
-                    ? "bg-primary text-primary-foreground font-bold"
-                    : "bg-background/50 text-muted-foreground hover:text-foreground border border-border/80",
-                )}
-              >
-                {r}
-              </button>
-            ))}
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by role">
+            {(["all", "batter", "bowler", "allrounder"] as const).map((r) => {
+              const active = roleFilter === r
+              return (
+                <button
+                  key={r}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setRoleFilter(r)}
+                  className={cn(
+                    "pressable cursor-pointer rounded-md border px-2.5 py-1 text-[0.75rem] font-medium capitalize",
+                    active
+                      ? "border-primary/60 bg-primary/15 text-primary-text"
+                      : "border-border bg-background/50 text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {r}
+                </button>
+              )
+            })}
+          </div>
+
+          <div
+            className="contain-scroll max-h-[26rem] space-y-1 overflow-y-auto pe-1"
+            role="listbox"
+            aria-label="Select a player to value"
+          >
+            {filteredPlayers.map((p) => {
+              const isSelected = p.name === selectedName
+              return (
+                <button
+                  key={p.name}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onClick={() => setSelectedName(p.name)}
+                  className={cn(
+                    "pressable flex w-full cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-2 text-start",
+                    isSelected
+                      ? "border-primary/60 bg-primary/12 text-foreground"
+                      : "border-transparent text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                  )}
+                >
+                  <span
+                    className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-muted text-[10px] font-medium text-foreground"
+                    aria-hidden="true"
+                  >
+                    {getInitials(p.name)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[0.875rem] font-medium text-foreground">
+                      {p.name}
+                    </div>
+                    <div className="text-[0.75rem] capitalize text-muted-foreground">
+                      {p.role}
+                    </div>
+                  </div>
+                </button>
+              )
+            })}
+            {filteredPlayers.length === 0 && (
+              <p className="py-6 text-center text-[0.8125rem] text-muted-foreground">
+                No players match “{search}”.
+              </p>
+            )}
           </div>
         </div>
 
-        {/* Player Pool Grid */}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 max-h-[500px] overflow-y-auto pr-1">
-          {filtered.map((p) => {
-            const isDrafted = targets.includes(p.name)
-            return (
-              <div
-                key={p.name}
-                className={cn(
-                  "rounded-2xl border p-4 transition-all flex flex-col justify-between space-y-3",
-                  isDrafted
-                    ? "border-primary/50 bg-primary/10 ring-1 ring-primary/30"
-                    : "border-border/70 bg-background/50 hover:border-primary/40 hover:bg-background/80",
-                )}
+        {/* Valuation workspace */}
+        <div className="min-w-0 space-y-5">
+          {/* Base price control */}
+          <div className="surface-panel flex flex-col gap-4 rounded-2xl p-5 sm:flex-row sm:items-end sm:justify-between">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="auction-base-price"
+                className="block text-[0.8125rem] font-medium text-foreground"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <span className="font-display font-bold text-sm text-foreground truncate block">{p.name}</span>
-                    <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground mt-0.5">
-                      <span>{p.role}</span>
-                      <span>·</span>
-                      <span className="text-foreground">{p.archetype || "Specialist"}</span>
-                    </div>
-                  </div>
-                  <span className="rounded-md border border-primary/30 bg-primary/15 px-2 py-0.5 font-mono text-[10px] font-bold text-primary shrink-0">
-                    IQ {p.score || 72}
-                  </span>
-                </div>
+                Base price (₹ lakhs)
+              </label>
+              <input
+                id="auction-base-price"
+                name="basePriceLakh"
+                type="number"
+                min={0}
+                max={2000}
+                step={10}
+                value={basePriceLakh}
+                onChange={(e) => setBasePriceLakh(Number(e.target.value))}
+                className="w-40 rounded-lg border border-input bg-background px-3 py-2 text-base tabular-nums text-foreground transition-colors hover:border-border-strong focus:border-primary sm:text-[0.875rem]"
+              />
+            </div>
 
-                <div className="flex items-center justify-between border-t border-border/60 pt-3">
-                  <div>
-                    <span className="text-[9.5px] font-bold uppercase text-muted-foreground block">Fair Valuation</span>
-                    <span className="font-display text-base font-extrabold text-secondary">
-                      ₹{p.fairValue?.toFixed(1) || 7.5} Cr
-                    </span>
-                  </div>
-
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Base price presets">
+              {BASE_PRICE_PRESETS.map((preset) => {
+                const active = basePriceLakh === preset.value
+                return (
                   <button
-                    onClick={() => toggleTarget(p.name)}
+                    key={preset.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setBasePriceLakh(preset.value)}
                     className={cn(
-                      "flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer",
-                      isDrafted
-                        ? "bg-destructive/15 text-destructive border border-destructive/30 hover:bg-destructive/25"
-                        : "bg-primary text-primary-foreground hover:brightness-110 shadow-sm",
+                      "pressable cursor-pointer rounded-lg border px-3 py-1.5 text-[0.8125rem] font-medium tabular-nums",
+                      active
+                        ? "border-secondary/60 bg-secondary/15 text-secondary-text"
+                        : "border-border bg-muted/60 text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    {isDrafted ? (
-                      <>
-                        <X className="h-3.5 w-3.5" />
-                        <span>Remove</span>
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="h-3.5 w-3.5" />
-                        <span>Draft</span>
-                      </>
-                    )}
+                    {preset.label}
                   </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {calcLoading && (
+            <div
+              role="status"
+              className="surface-panel flex min-h-[12rem] items-center justify-center rounded-2xl p-6 text-[0.875rem] text-muted-foreground"
+            >
+              <span className="me-3 h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+              Calculating bid range for {selectedName}…
+            </div>
+          )}
+
+          {!calcLoading && calcError && (
+            <div
+              role="alert"
+              className="rounded-2xl border border-destructive/40 bg-destructive/10 p-5 text-[0.875rem] text-destructive-text"
+            >
+              {calcError}
+            </div>
+          )}
+
+          {!calcLoading && !calcError && estimate && estimate.bidRange && (
+            <div className="animate-rise space-y-5">
+              {/* Primary Estimate Card */}
+              <div className="surface-panel space-y-6 rounded-2xl p-6">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="space-y-1">
+                    <div className="type-label capitalize">
+                      {estimate.role} · {estimate.tier}
+                    </div>
+                    <h2 className="type-section-title text-foreground">
+                      {selectedName}
+                    </h2>
+                    <p className="type-card-body text-muted-foreground">
+                      Archetype: {estimate.archetype || "—"}
+                    </p>
+                  </div>
+                  <ScoreRing value={estimate.scoutingScore ?? 0} size="md" />
+                </div>
+
+                {/* Bid Range Display */}
+                <dl className="grid grid-cols-1 gap-4 border-t border-border pt-6 sm:grid-cols-3">
+                  <div>
+                    <dt className="text-[0.75rem] text-muted-foreground">Minimum bid</dt>
+                    <dd className="mt-1 font-display text-[1.375rem] font-medium tabular-nums text-foreground">
+                      {formatLakhs(estimate.bidRange.minLakh)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[0.75rem] text-muted-foreground">Recommended bid</dt>
+                    <dd className="mt-1 font-display text-[1.625rem] font-medium tabular-nums text-secondary-text">
+                      {formatLakhs(estimate.bidRange.recommendedLakh)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[0.75rem] text-muted-foreground">Upper ceiling</dt>
+                    <dd className="mt-1 font-display text-[1.375rem] font-medium tabular-nums text-foreground">
+                      {formatLakhs(estimate.bidRange.maxLakh)}
+                    </dd>
+                  </div>
+                </dl>
+
+                {/* Range Marker */}
+                <div className="space-y-2">
+                  <div className="relative h-2 w-full rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-secondary/40"
+                      style={{ width: "100%" }}
+                    />
+                    <span
+                      className="absolute top-1/2 h-4 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-secondary"
+                      style={{ left: `${recPct}%` }}
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <div className="flex justify-between text-[0.75rem] tabular-nums text-muted-foreground">
+                    <span>{formatLakhs(minL)}</span>
+                    <span>Recommended: {formatLakhs(recL)}</span>
+                    <span>{formatLakhs(maxL)}</span>
+                  </div>
                 </div>
               </div>
-            )
-          })}
+
+              {/* Pricing Factors */}
+              {estimate.factors && (
+                <div className="surface-panel rounded-2xl p-5">
+                  <h3 className="type-card-title text-foreground">Valuation factors</h3>
+                  <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+                    <div>
+                      <dt className="text-[0.75rem] text-muted-foreground">Impact score</dt>
+                      <dd className="mt-1 font-display text-[1.25rem] font-medium tabular-nums text-foreground">
+                        {estimate.factors.impactScore.toFixed(2)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[0.75rem] text-muted-foreground">Archetype multiplier</dt>
+                      <dd className="mt-1 font-display text-[1.25rem] font-medium tabular-nums text-foreground">
+                        {estimate.factors.archetypeMultiplier.toFixed(2)}×
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[0.75rem] text-muted-foreground">Trend multiplier</dt>
+                      <dd className="mt-1 font-display text-[1.25rem] font-medium tabular-nums text-foreground">
+                        {estimate.factors.trendMultiplier.toFixed(2)}×
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[0.75rem] text-muted-foreground">Season trend</dt>
+                      <dd className="mt-1 font-display text-[1.25rem] font-medium capitalize text-foreground">
+                        {estimate.factors.seasonTrend}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Reference bands from GET /api/auction/filters */}
+          {filtersMeta && filtersMeta.priceRanges?.length > 0 && (
+            <div className="surface-panel rounded-2xl p-5">
+              <h3 className="type-card-title text-foreground">Backend price tiers</h3>
+              <ul className="mt-3 flex flex-wrap gap-2">
+                {filtersMeta.priceRanges.map((range) => (
+                  <li
+                    key={range.label}
+                    className="rounded-md border border-border bg-muted/60 px-2.5 py-1 text-[0.75rem] text-muted-foreground"
+                  >
+                    {range.label}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       </div>
     </section>
-  )
-}
-
-function PageHeading({ eyebrow, title, subtitle }: { eyebrow: string; title: string; subtitle: string }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="font-display text-[11px] font-bold uppercase tracking-[0.25em] text-primary">{eyebrow}</span>
-      <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">{title}</h1>
-      <p className="max-w-2xl text-xs sm:text-sm text-muted-foreground leading-relaxed">{subtitle}</p>
-    </div>
   )
 }

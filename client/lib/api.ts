@@ -1,6 +1,14 @@
-/** CricIQ — Centralized API service (mirrors _old_src/services/api.js) */
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api"
+import {
+  API_BASE,
+  type AuctionFiltersResponse,
+  type AuctionRecommendResponse,
+  type MatchupResponse,
+  type PlayerListResponse,
+  type PredictionResponse,
+  type ScoutResponse,
+  type Team,
+  type Venue,
+} from "./cric-data"
 
 async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
@@ -9,45 +17,48 @@ async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))
-    throw new Error(err.error || err.detail || "API request failed")
+    throw new Error(err.error || err.detail || `Request failed (${res.status})`)
   }
   return res.json()
 }
 
-// ── Teams & Venues ──────────────────────────────────────
-export const fetchTeams = () => apiFetch<any[]>("/teams")
-export const fetchVenues = () => apiFetch<string[]>("/venues")
+export const fetchTeams = () => apiFetch<Team[]>("/teams")
 
-// ── Prediction ──────────────────────────────────────────
-export const predictMatch = (data: any) =>
-  apiFetch<any>("/predict", { method: "POST", body: JSON.stringify(data) })
+export const fetchVenues = () => apiFetch<Venue[]>("/venues")
 
-// ── Players ─────────────────────────────────────────────
-export const searchPlayers = (q: string, role = "") =>
-  apiFetch<any>(`/players/search?q=${encodeURIComponent(q)}&role=${role}`)
+export const predictMatch = (data: {
+  team1: string
+  team2: string
+  venue: string
+  tossWinner: string
+  tossDecision: string
+}) =>
+  apiFetch<PredictionResponse>("/predict", {
+    method: "POST",
+    body: JSON.stringify(data),
+  })
+
+export const getPlayerList = () => apiFetch<PlayerListResponse>("/players/list")
 
 export const getPlayer = (name: string) =>
-  apiFetch<any>(`/players/${encodeURIComponent(name)}`)
+  apiFetch<ScoutResponse>(`/players/${encodeURIComponent(name)}`)
 
-export const getPlayerList = () => apiFetch<any>("/players/list")
+export const getAuctionFilters = () => apiFetch<AuctionFiltersResponse>("/auction/filters")
 
-export const getPlayerVenues = (name: string) =>
-  apiFetch<any>(`/players/${encodeURIComponent(name)}/venues`)
+export const getAuctionRecommendation = (data: {
+  player: string
+  role?: string
+  basePriceLakh?: number
+}) =>
+  apiFetch<AuctionRecommendResponse>("/auction/recommend", {
+    method: "POST",
+    body: JSON.stringify(data),
+  })
 
-export const getPlayerMatchups = (name: string) =>
-  apiFetch<any>(`/players/${encodeURIComponent(name)}/matchups`)
-
-// ── Auction ─────────────────────────────────────────────
-export const getAuctionFilters = () => apiFetch<any>("/auction/filters")
-export const getAuctionRecommendation = (data: any) =>
-  apiFetch<any>("/auction/recommend", { method: "POST", body: JSON.stringify(data) })
-
-// ── Search ──────────────────────────────────────────────
-export const globalSearch = (q: string, role = "", min_score = 0) =>
-  apiFetch<any>(`/search?q=${encodeURIComponent(q)}&role=${role}&min_score=${min_score}`)
-
-// ── Matchup ──────────────────────────────────────────────
 export const getMatchup = (batter: string, bowler: string) =>
-  apiFetch<any>("/matchup", { method: "POST", body: JSON.stringify({ batter, bowler }) })
+  apiFetch<MatchupResponse>("/matchup", {
+    method: "POST",
+    body: JSON.stringify({ batter, bowler }),
+  })
 
 export { API_BASE }

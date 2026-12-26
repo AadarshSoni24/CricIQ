@@ -13,42 +13,61 @@ type Props = {
 
 export function CountUp({
   value,
-  duration = 1100,
+  duration = 550,
   decimals = 0,
   prefix = "",
   suffix = "",
   className,
 }: Props) {
-  const [display, setDisplay] = useState(0)
-  const startRef = useRef<number | null>(null)
-  const fromRef = useRef(0)
+  const [display, setDisplay] = useState(value)
+  const fromRef = useRef(value)
 
   useEffect(() => {
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+    if (prefersReduced || !Number.isFinite(value)) {
+      fromRef.current = value
+      setDisplay(value)
+      return
+    }
+
     const from = fromRef.current
     const to = value
+    if (from === to) {
+      setDisplay(to)
+      return
+    }
+
     let raf = 0
-    startRef.current = null
+    let start: number | null = null
 
     const tick = (ts: number) => {
-      if (startRef.current === null) startRef.current = ts
-      const t = Math.min(1, (ts - startRef.current) / duration)
-      // easeOutCubic
+      if (start === null) start = ts
+      const t = Math.min(1, (ts - start) / duration)
       const eased = 1 - Math.pow(1 - t, 3)
       setDisplay(from + (to - from) * eased)
-      if (t < 1) raf = requestAnimationFrame(tick)
-      else fromRef.current = to
+      if (t < 1) {
+        raf = requestAnimationFrame(tick)
+      } else {
+        fromRef.current = to
+      }
     }
+
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
   }, [value, duration])
 
-  const formatted = display.toLocaleString(undefined, {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  })
+  const formatted = Number.isFinite(display)
+    ? display.toLocaleString(undefined, {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+      })
+    : "—"
 
   return (
-    <span className={className}>
+    <span className={className} style={{ fontVariantNumeric: "tabular-nums" }}>
       {prefix}
       {formatted}
       {suffix}
